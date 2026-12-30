@@ -1,0 +1,65 @@
+(() => {
+const $ = id => document.getElementById(id);
+const SPACE = "https://microsoft-trellis-2.hf.space";
+const API_INFO = SPACE + "/gradio_api/info";
+let selectedFile = null, modelUrl = null, modelBlob = null, isBusy = false, token = "";
+const state = {resolution:"1024", texture:"2048", mesh:300000};
+const toast = message => { $("toast").textContent=message; $("toast").classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>$("toast").classList.remove("show"),3600); };
+const setStatus = (text, good=false) => { $("statusChip").innerHTML = '<i></i> '+text.toUpperCase(); $("statusChip").style.borderColor=good?"#426e60":""; };
+const setProgress = (percent,title,message,stage=1) => { $("progressCard").hidden=false; $("progressFill").style.width=percent+"%"; $("progressPercent").textContent=Math.round(percent)+"%"; $("progressTitle").textContent=title; $("progressMessage").textContent=message; ["step1","step2","step3"].forEach((id,i)=>$(id).classList.toggle("active",i<stage)); };
+function getToken(){return token || (sessionStorage.getItem("meshforge_hf_token")||"");}
+function showImage(file){selectedFile=file;const url=URL.createObjectURL(file);$("imagePreview").src=url;$("imagePreview").hidden=false;$("dropContent").hidden=true;$("removeImage").hidden=false;$("generateButton").disabled=false;}
+function clearImage(){selectedFile=null;$("imagePreview").hidden=true;$("imagePreview").removeAttribute("src");$("dropContent").hidden=false;$("removeImage").hidden=true;$("imageInput").value="";$("generateButton").disabled=true;}
+$("imageInput").addEventListener("change",e=>{const f=e.target.files?.[0];if(f)acceptFile(f);});
+function acceptFile(file){if(!/^image\/(png|jpeg|webp)$/.test(file.type)){toast("Please choose a PNG, JPG or WEBP image.");return;}if(file.size>12*1024*1024){toast("Image must be smaller than 12 MB.");return;}showImage(file);}
+$("removeImage").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();clearImage();});
+$("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("dragover");});
+$("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("dragover"));
+$("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("dragover");if(e.dataTransfer.files[0])acceptFile(e.dataTransfer.files[0]);});
+function segmented(id,key,valueId,suffix){$(id).addEventListener("click",e=>{const b=e.target.closest("button[data-value]");if(!b)return;state[key]=b.dataset.value;$(id).querySelectorAll("button").forEach(x=>x.classList.toggle("selected",x===b));$(valueId).textContent=key==="resolution"?state[key]:state[key]+suffix;});}
+segmented("resolutionChoices","resolution","resolutionValue","");
+segmented("textureChoices","texture","textureValue"," px");
+$("meshDetail").addEventListener("input",e=>{state.mesh=Number(e.target.value);$("meshValue").textContent=(state.mesh/1000).toFixed(0)+"k faces";});
+$("advancedToggle").addEventListener("click",()=>{const open=$("advancedContent").hidden;$("advancedContent").hidden=!open;$("advancedToggle").classList.toggle("open",open);});
+$("settingsOpen").onclick=()=>$("settingsModal").hidden=false;$("settingsClose").onclick=()=>$("settingsModal").hidden=true;
+$("settingsModal").addEventListener("click",e=>{if(e.target===$("settingsModal"))$("settingsModal").hidden=true;});
+$("toggleToken").onclick=()=>{const x=$("hfToken");x.type=x.type==="password"?"text":"password";$("toggleToken").textContent=x.type==="password"?"SHOW":"HIDE";};
+$("saveSettings").onclick=()=>{token=$("hfToken").value.trim();if($("rememberToken").checked){localStorage.setItem("meshforge_hf_token",token);sessionStorage.removeItem("meshforge_hf_token");}else{sessionStorage.setItem("meshforge_hf_token",token);localStorage.removeItem("meshforge_hf_token");} $("connectionState").textContent=token?"Token saved in this browser.":"No token entered."; $("settingsModal").hidden=true;toast(token?"Hugging Face token saved locally.":"Token cleared for this session.");};
+$("clearToken").onclick=()=>{token="";$("hfToken").value="";localStorage.removeItem("meshforge_hf_token");sessionStorage.removeItem("meshforge_hf_token");$("connectionState").textContent="Token cleared.";toast("Saved token cleared.");};
+token=localStorage.getItem("meshforge_hf_token")||sessionStorage.getItem("meshforge_hf_token")||"";$("hfToken").value=token;$("connectionState").textContent=token?"A token is saved in this browser.":"Not connected yet.";
+async function hfFetch(url,options={}){const t=getToken();const headers=new Headers(options.headers||{});if(t)headers.set("X-HF-Authorization","Bearer "+t);return fetch(url,{...options,headers});}
+async function uploadImage(file){const fd=new FormData();fd.append("files",file,file.name);const r=await hfFetch(SPACE+"/gradio_api/upload",{method:"POST",body:fd});if(!r.ok)throw new Error("Image upload failed ("+r.status+"). Check your Hugging Face token and try again.");const data=await r.json();const path=Array.isArray(data)?data[0]:data;return {path:path,meta:{_type:"gradio.FileData"},orig_name:file.name,mime_type:file.type,size:file.size};}
+function readEventStream(response,onProgress){return new Promise(async(resolve,reject)=>{const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",result=null;try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const chunks=buffer.split("\n\n");buffer=chunks.pop()||"";for(const chunk of chunks){const lines=chunk.split("\n");let event="",data="";for(const line of lines){if(line.startsWith("event:"))event=line.slice(6).trim();if(line.startsWith("data:"))data+=line.slice(5).trim();}if(!data)continue;let parsed;try{parsed=JSON.parse(data)}catch{continue;}if(event==="progress"||parsed.msg==="process_generating"){onProgress?.(parsed); }if(event==="complete"||parsed.msg==="process_completed"){result=parsed;resolve(parsed);return;}if(event==="error"||parsed.msg==="process_failed"){reject(new Error(parsed.message||parsed.error||"The model reported an error."));return;}}}if(result)resolve(result);else reject(new Error("The generation stream ended before a model was returned."));}catch(e){reject(e);}});}
+function getEndpoint(info){const candidates=info.named_endpoints||info.namedEndpoints||{};for(const [name,detail] of Object.entries(candidates)){if(name.toLowerCase().includes("generate_glb"))return {name,detail};}throw new Error("Could not find the generate_glb endpoint in the Hugging Face Space API. The Space may have changed.");}
+function paramNames(detail){const params=detail.parameters||detail.inputs||[];return params.map((p,i)=>p.parameter_name||p.name||p.label||"arg"+i);}
+async function generate(){if(isBusy)return;if(!selectedFile){toast("Upload an image first.");return;}if(!getToken()){$("settingsModal").hidden=false;toast("Add your Hugging Face token to continue.");return;}
+isBusy=true;$("generateButton").disabled=true;$("generateText").textContent="Generating…";$("resultBar").hidden=true;$("emptyState").hidden=true;$("modelViewer").hidden=true;$("viewerOverlay").hidden=false;$("viewerOverlayText").textContent="Connecting to TRELLIS.2…";$("viewerBottom").hidden=true;setStatus("CONNECTING");setProgress(3,"Connecting to Hugging Face","Reading the Space API and preparing your upload.",1);
+try{
+const infoRes=await hfFetch(API_INFO);if(!infoRes.ok)throw new Error("Could not read the TRELLIS.2 API ("+infoRes.status+"). Check your token or try again later.");const info=await infoRes.json();const endpoint=getEndpoint(info);setProgress(10,"Uploading reference image","Sending your image to the Hugging Face Space.",1);
+const image=await uploadImage(selectedFile);setProgress(18,"Starting 3D generation","Image uploaded. Requesting GPU time from ZeroGPU.",2);
+const params=paramNames(endpoint.detail);const values={image,seed:Number($("seedInput").value)||42,resolution:state.resolution,ss_guidance_strength:Number($("ssGuidance").value),ss_guidance_rescale:0.7,ss_sampling_steps:Number($("ssSteps").value),ss_rescale_t:5,shape_slat_guidance_strength:Number($("shapeGuidance").value),shape_slat_guidance_rescale:0.5,shape_slat_sampling_steps:Number($("shapeSteps").value),shape_slat_rescale_t:3,tex_slat_guidance_strength:Number($("texGuidance").value),tex_slat_guidance_rescale:0,tex_slat_sampling_steps:Number($("texSteps").value),tex_slat_rescale_t:3,decimation_target:state.mesh,texture_size:Number(state.texture)};
+if($("randomSeed").checked)values.seed=Math.floor(Math.random()*2147483647);
+const payload={};params.forEach((name,i)=>{const key=name.toLowerCase().replace(/[^a-z0-9]/g,"_");const match=Object.keys(values).find(k=>k.toLowerCase()===key)||Object.keys(values).find(k=>key.includes(k.toLowerCase()));if(match)payload[name]=values[match];});
+if(!Object.keys(payload).some(k=>k.toLowerCase().includes("image")))throw new Error("The Space API did not expose an image input. Please try again later.");
+const endpointName=endpoint.name.startsWith("/")?endpoint.name.slice(1):endpoint.name;
+const call=await hfFetch(SPACE+"/gradio_api/call/v2/"+encodeURIComponent(endpointName),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+if(!call.ok){const body=await call.text();throw new Error("Could not start generation ("+call.status+"): "+body.slice(0,220));}
+const started=await call.json();if(!started.event_id)throw new Error("The Space did not return a generation event ID.");
+setProgress(22,"Building geometry","TRELLIS.2 is generating the object structure. This can take several minutes.",2);$("viewerOverlayText").textContent="Generating geometry and materials…";setStatus("GENERATING");
+const stream=await hfFetch(SPACE+"/gradio_api/call/"+encodeURIComponent(endpointName)+"/"+encodeURIComponent(started.event_id));
+if(!stream.ok)throw new Error("Could not connect to the generation result stream ("+stream.status+").");
+const completed=await readEventStream(stream,ev=>{const p=ev.progress?.[0];if(Array.isArray(p)){const n=Number(p[0]||0);setProgress(25+Math.min(65,n*65), "Generating geometry and materials",ev.message||"GPU generation in progress…",2);}});
+setProgress(93,"Preparing downloadable model","The GLB is ready. Fetching the generated asset.",3);const output=completed.output??completed.data??completed;const fileData=findFile(output);if(!fileData)throw new Error("Generation finished, but the Space did not return a downloadable GLB file.");
+const fileUrl=fileData.url|| (fileData.path?SPACE+"/gradio_api/file="+encodeURIComponent(fileData.path):null);if(!fileUrl)throw new Error("The model file URL was missing from the response.");
+const asset=await hfFetch(fileUrl);if(!asset.ok)throw new Error("The GLB was generated but could not be downloaded ("+asset.status+").");modelBlob=await asset.blob();if(modelUrl)URL.revokeObjectURL(modelUrl);modelUrl=URL.createObjectURL(modelBlob);
+$("modelViewer").src=modelUrl;$("modelViewer").hidden=false;$("emptyState").hidden=true;$("viewerOverlay").hidden=true;$("viewerBottom").hidden=false;$("modelFileName").textContent="meshforge-"+new Date().toISOString().slice(0,10)+".glb";$("resultBar").hidden=false;$("resultSub").textContent="TRELLIS.2 · textured GLB · "+(modelBlob.size/1024/1024).toFixed(1)+" MB";$("resetView").disabled=false;$("fullscreen").disabled=false;setProgress(100,"Your 3D model is ready","Generated successfully. Preview, orbit and download your GLB.",3);setStatus("COMPLETE",true);toast("Your 3D model is ready to download.");
+}catch(err){console.error(err);$("viewerOverlay").hidden=true;$("emptyState").hidden=false;setStatus("ERROR");$("progressCard").hidden=false;$("progressTitle").textContent="Generation failed";$("progressMessage").textContent=err.message||"Something went wrong. Please try again.";toast(err.message||"Generation failed. Check your connection and token.");}
+finally{isBusy=false;$("generateButton").disabled=!selectedFile;$("generateText").textContent="Generate 3D model";}
+}
+function findFile(value){if(!value)return null;if(Array.isArray(value)){for(const v of value){const found=findFile(v);if(found)return found;}return null;}if(typeof value==="object"){if((value.url||value.path)&&((value.orig_name||"").toLowerCase().endsWith(".glb")||(value.path||"").toLowerCase().endsWith(".glb")||(value.url||"").toLowerCase().includes(".glb")))return value;for(const v of Object.values(value)){const found=findFile(v);if(found)return found;}}return null;}
+$("generateButton").addEventListener("click",generate);
+$("downloadButton").onclick=()=>{if(!modelUrl)return;const a=document.createElement("a");a.href=modelUrl;a.download=$("modelFileName").textContent;a.click();};
+$("resetView").onclick=()=>{const v=$("modelViewer");v.cameraOrbit="auto auto auto";v.fieldOfView="auto";v.jumpCameraToGoal();};
+$("fullscreen").onclick=()=>{const v=$("viewer");if(!document.fullscreenElement)v.requestFullscreen?.();else document.exitFullscreen?.();};
+window.addEventListener("beforeunload",()=>{if(modelUrl)URL.revokeObjectURL(modelUrl);});
+})();
