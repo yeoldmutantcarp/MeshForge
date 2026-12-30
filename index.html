@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b10"><meta name="description" content="MeshForge AI — turn a single image into a textured 3D asset with Hugging Face TRELLIS.2.">
+<title>MeshForge AI — Image to 3D Studio</title>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14l-12 7L4 23V9z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m16 2 0 14 12-7M16 16 4 9m12 7v14" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10 12 6-3 6 3v8l-6 3-6-3z" fill="none" stroke="#9cf4d2" stroke-width="1.4"/></svg></span><span>meshforge<span class="brand-ai">AI</span></span></a>
+    <div class="top-center"><span class="live-dot"></span> WORKSPACE <span class="top-divider">/</span> IMAGE TO 3D</div>
+    <div class="top-actions"><a class="top-link" href="https://huggingface.co/spaces/microsoft/TRELLIS.2" target="_blank" rel="noreferrer">MODEL SPACE ↗</a><button class="icon-button" id="settingsOpen" aria-label="Open settings" title="Settings">⚙</button></div>
+  </header>
+
+  <main class="workspace">
+    <aside class="left-panel">
+      <div class="panel-heading"><div><div class="eyebrow">CREATE</div><h1>Image to 3D</h1></div><span class="step-count">01 / 03</span></div>
+      <p class="intro">Transform a single reference image into a detailed, textured 3D asset.</p>
+
+      <section class="section-block">
+        <div class="section-title"><span>01</span> Reference image <span class="required">REQUIRED</span></div>
+        <label class="dropzone" id="dropzone" for="imageInput">
+          <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp">
+          <div class="drop-content" id="dropContent"><div class="upload-icon">↑</div><strong>Drop your image here</strong><span>or <u>browse files</u></span><small>PNG, JPG or WEBP · max 12 MB</small></div>
+          <img id="imagePreview" alt="Selected reference image preview" hidden>
+          <button type="button" class="remove-image" id="removeImage" aria-label="Remove image" hidden>×</button>
+        </label>
+        <div class="hint">Tip: use one clearly visible object, centered in the frame. A clean background or transparent PNG usually gives the best result.</div>
+      </section>
+
+      <section class="section-block">
+        <div class="section-title"><span>02</span> Generation quality</div>
+        <div class="field-label"><span>Geometry resolution</span><span class="value-pill" id="resolutionValue">1024</span></div>
+        <div class="segmented" id="resolutionChoices"><button data-value="512">512</button><button class="selected" data-value="1024">1024</button><button data-value="1536">1536</button></div>
+        <div class="field-label slider-label"><span>Mesh detail</span><span class="mono" id="meshValue">300k faces</span></div>
+        <input id="meshDetail" class="range" type="range" min="100000" max="500000" step="10000" value="300000">
+        <div class="range-labels"><span>Lightweight</span><span>Detailed</span></div>
+        <div class="field-label slider-label"><span>Texture resolution</span><span class="mono" id="textureValue">2048 px</span></div>
+        <div class="segmented" id="textureChoices"><button data-value="1024">1K</button><button class="selected" data-value="2048">2K</button><button data-value="4096">4K</button></div>
+      </section>
+
+      <section class="section-block advanced">
+        <button class="advanced-toggle" id="advancedToggle"><span><span class="section-number">03</span> Advanced sampling</span><span class="chevron">⌄</span></button>
+        <div class="advanced-content" id="advancedContent" hidden>
+          <p class="hint">These settings control the three generation stages. Defaults are a good starting point.</p>
+          <div class="advanced-grid">
+            <label>Structure steps<input id="ssSteps" type="number" min="1" max="50" value="12"></label>
+            <label>Structure guidance<input id="ssGuidance" type="number" min="0" max="10" step=".1" value="7.5"></label>
+            <label>Shape steps<input id="shapeSteps" type="number" min="1" max="50" value="12"></label>
+            <label>Shape guidance<input id="shapeGuidance" type="number" min="0" max="10" step=".1" value="7.5"></label>
+            <label>Material steps<input id="texSteps" type="number" min="1" max="50" value="12"></label>
+            <label>Material guidance<input id="texGuidance" type="number" min="0" max="10" step=".1" value="1"></label>
+          </div>
+          <label class="seed-row">Seed <input id="seedInput" type="number" min="0" max="2147483647" value="42"></label>
+          <label class="check-row"><input id="randomSeed" type="checkbox" checked> Randomize seed each generation</label>
+        </div>
+      </section>
+
+      <button class="generate-button" id="generateButton" disabled><span class="sparkle">✦</span><span id="generateText">Generate 3D model</span><span class="button-arrow">→</span></button>
+      <div class="quota-note"><span class="info-icon">i</span> Uses Hugging Face ZeroGPU. Your account token is used for its available quota.</div>
+      <div class="privacy-note">Your image is sent to Hugging Face for processing. Avoid uploading private or sensitive images.</div>
+    </aside>
+
+    <section class="right-panel">
+      <div class="viewer-toolbar"><div><div class="eyebrow">CANVAS</div><h2>3D Preview</h2></div><div class="viewer-actions"><span class="status-chip" id="statusChip"><i></i> READY</span><button class="tool-button" id="resetView" title="Reset camera" disabled>↺</button><button class="tool-button" id="fullscreen" title="Fullscreen" disabled>⛶</button></div></div>
+      <div class="viewer" id="viewer">
+        <div class="grid-floor"></div>
+        <div class="empty-state" id="emptyState"><div class="wire-cube"><svg viewBox="0 0 150 150"><path d="m75 10 54 31v68l-54 31-54-31V41zM75 10v68m54-37-54 37-54-37m54 37v62" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="m45 58 30-17 30 17v34l-30 17-30-17z" fill="none" stroke="currentColor" stroke-width=".8" opacity=".45"/></svg></div><h3>Your 3D workspace is ready</h3><p>Upload an image and generate your first model.<br>Your result will appear here in an interactive viewer.</p><div class="empty-tags"><span>GLB EXPORT</span><span>PBR MATERIALS</span><span>REAL-TIME PREVIEW</span></div></div>
+        <model-viewer id="modelViewer" camera-controls auto-rotate shadow-intensity="1" exposure="1" environment-image="neutral" interaction-prompt="none" alt="Generated 3D model" hidden></model-viewer>
+        <div class="viewer-overlay" id="viewerOverlay" hidden><span class="overlay-dot"></span><span id="viewerOverlayText">Preparing model…</span></div>
+        <div class="viewer-bottom" id="viewerBottom" hidden><span>DRAG TO ORBIT · SCROLL TO ZOOM</span><span id="modelFileName">meshforge-model.glb</span></div>
+      </div>
+      <div class="result-bar" id="resultBar" hidden><div class="result-meta"><span class="success-icon">✓</span><div><strong>Model generated</strong><small id="resultSub">Textured GLB · ready to export</small></div></div><div class="result-actions"><button class="secondary-button" id="downloadButton">↓ Download GLB</button></div></div>
+      <div class="progress-card" id="progressCard" hidden><div class="progress-top"><div><span class="eyebrow">GENERATION PIPELINE</span><strong id="progressTitle">Preparing your image</strong></div><span class="mono" id="progressPercent">0%</span></div><div class="progress-track"><div class="progress-fill" id="progressFill"></div></div><div class="progress-steps"><span class="active" id="step1">01 · Upload</span><span id="step2">02 · Geometry</span><span id="step3">03 · Textures & export</span></div><p id="progressMessage">Connecting to Hugging Face…</p></div>
+      <div class="bottom-info"><div><span class="info-symbol">✧</span><span><strong>TRELLIS.2 · 4B</strong><small>High-fidelity geometry + PBR materials</small></span></div><a href="https://huggingface.co/spaces/microsoft/TRELLIS.2" target="_blank" rel="noreferrer">Powered by Hugging Face ↗</a></div>
+    </section>
+  </main>
+  <footer><span>MESHF<span class="footer-accent">ORGE</span> AI <span class="footer-muted">· EXPERIMENTAL 3D GENERATION</span></span><span>BUILT FOR CREATORS</span></footer>
+</div>
+
+<div class="modal-backdrop" id="settingsModal" hidden><section class="settings-modal"><div class="modal-head"><div><div class="eyebrow">CONNECTION</div><h2>Hugging Face settings</h2></div><button class="icon-button" id="settingsClose" aria-label="Close settings">×</button></div><p>MeshForge connects directly to the official TRELLIS.2 Space. A Hugging Face access token is required for ZeroGPU quota.</p><label class="modal-label" for="hfToken">Access token <span>READ ONLY</span></label><div class="token-field"><input id="hfToken" type="password" placeholder="hf_…" autocomplete="off" spellcheck="false"><button id="toggleToken" type="button">SHOW</button></div><div class="token-help">Create a token with permission to call Inference Providers / Spaces at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">huggingface.co/settings/tokens ↗</a>. The token stays in this browser tab and is never committed to GitHub.</div><label class="check-row save-token"><input id="rememberToken" type="checkbox"> Keep token in this browser on this device</label><div class="modal-actions"><button class="secondary-button" id="clearToken">Clear token</button><button class="primary-small" id="saveSettings">Save settings</button></div><div class="connection-state" id="connectionState">Not connected yet.</div></section></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="./app.js"></script>
+</body></html>
